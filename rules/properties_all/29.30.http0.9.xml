@@ -1,6 +1,20 @@
 <beginning>
 <!-- Property 29, 30: HTTP version 0.9 detection-->
 
+<embedded_functions><![CDATA[
+static inline int check_ip_add( const void *ip_src, const void *ip_dst, const void *ip_src_1, const void *ip_dst_1 ){
+   if( ip_src == NULL || ip_dst == NULL || ip_src_1 == NULL || ip_dst_1 == NULL )
+      return 0;
+
+   return (mmt_mem_cmp( ip_src, ip_src_1 ) == 0 && mmt_mem_cmp( ip_dst, ip_dst_1 ) == 0)
+       || (mmt_mem_cmp( ip_src, ip_dst_1 ) == 0 && mmt_mem_cmp( ip_dst, ip_src_1 ) == 0);
+}
+
+static inline int check_http_response( const void *response ){
+   return response == NULL;
+}
+]]></embedded_functions>
+
 <property value="THEN" delay_units="ms" delay_min="0+" delay_max="500" property_id="29" type_property="EVASION" 
     description="HTTP response with no header (type 1)"
     >

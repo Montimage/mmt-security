@@ -35,8 +35,10 @@
      can look identical at the broker; MQTT itself does not let a passive observer prove whether the
      first session is still controlled by its owner. Server-side takeover of the first connection is
      also the expected MQTT behaviour and is not distinguished. An empty client identifier is ignored.
-     IPv6 endpoints are not keyed by this rule because it uses the IPv4 ip.src attribute. CONNECT
-     packets split across TCP segments, MQTT over TLS/WebSocket, or traffic the plugin cannot parse are missed.
+     IPv6 endpoints are not keyed by this rule because it uses the IPv4 ip.src attribute. The plugin
+     exposes at most the first 63 bytes of a client identifier, so two identifiers sharing that prefix
+     are indistinguishable here. CONNECT packets split across TCP segments, MQTT over TLS/WebSocket,
+     or traffic the plugin cannot parse are missed.
 
      Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
      UC4-mqtt-clientid-clone 56911261d179d46d0f7ab46f9c33ae617b8723e7463c544399cf56bf0b924c22; benign

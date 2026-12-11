@@ -62,7 +62,6 @@
 struct modbus_write_slot {
 	uint32_t ip;
 	uint8_t  used;
-	uint8_t  seen;
 	time_t   last_seen;
 };
 
@@ -82,8 +81,12 @@ void on_load(){
 	     tok != NULL && modbus_write_allow_count < MODBUS_WRITE_ALLOW_MAX;
 	     tok = strtok_r(NULL, ",", &save) ){
 		struct in_addr a;
+		char *end;
 		while( *tok == ' ' || *tok == '\t' )
 			tok++;
+		end = tok + strlen( tok );
+		while( end > tok && (end[-1] == ' ' || end[-1] == '\t') )
+			*--end = '\0';
 		if( inet_pton(AF_INET, tok, &a) == 1 ){
 			memcpy(&modbus_write_allow[modbus_write_allow_count], &a.s_addr, sizeof(uint32_t));
 			modbus_write_allow_count++;
@@ -107,7 +110,7 @@ static inline int em_modbus_ip_allowed( uint32_t ip ){
 static inline int em_modbus_unauthorized_or_new_writer( const char *ip_src, const void *utime ){
 	uint32_t ip, h, i;
 	time_t now;
-	struct modbus_write_slot *s = NULL, *oldest = NULL;
+	struct modbus_write_slot *oldest = NULL;
 
 	if( ip_src == NULL )
 		return 0;
@@ -129,7 +132,6 @@ static inline int em_modbus_unauthorized_or_new_writer( const char *ip_src, cons
 	if( oldest == NULL )
 		return 0;
 	oldest->used = 1;
-	oldest->seen = 1;
 	oldest->ip = ip;
 	oldest->last_seen = now;
 	return 1;

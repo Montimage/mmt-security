@@ -65,8 +65,12 @@ void on_load(){
 	     tok != NULL && s7comm_control_allow_count < S7COMM_CONTROL_ALLOW_MAX;
 	     tok = strtok_r(NULL, ",", &save) ){
 		struct in_addr a;
+		char *end;
 		while( *tok == ' ' || *tok == '\t' )
 			tok++;
+		end = tok + strlen( tok );
+		while( end > tok && (end[-1] == ' ' || end[-1] == '\t') )
+			*--end = '\0';
 		if( inet_pton(AF_INET, tok, &a) == 1 ){
 			memcpy(&s7comm_control_allow[s7comm_control_allow_count], &a.s_addr, sizeof(uint32_t));
 			s7comm_control_allow_count++;

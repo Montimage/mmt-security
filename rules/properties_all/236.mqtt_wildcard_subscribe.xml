@@ -31,8 +31,8 @@
 
      Look-alikes: legitimate fleet-wide monitoring and diagnostics often subscribe to `#` or `+`;
      put those collector addresses in MMT_SEC_MQTT_WILDCARD_ALLOW. The plugin inspects only the first
-     topic filter of a SUBSCRIBE packet and does not reassemble TCP, so a wildcard in a later filter,
-     a split control packet, MQTT over TLS or WebSocket, MQTT over IPv6 (the allowlist key is the IPv4 ip.src
+     topic filter of a SUBSCRIBE packet, exposes at most its first 63 bytes, and does not reassemble
+     TCP, so a wildcard in a later filter, a split control packet, MQTT over TLS or WebSocket, MQTT over IPv6 (the allowlist key is the IPv4 ip.src
      attribute), or MQTT misparsed by the built-in dissector is missed. A benign non-wildcard subscription does not match.
 
      Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
@@ -66,8 +66,12 @@ void on_load(){
 	     tok != NULL && mqtt_wildcard_allow_count < MQTT_WILDCARD_ALLOW_MAX;
 	     tok = strtok_r(NULL, ",", &save) ){
 		struct in_addr a;
+		char *end;
 		while( *tok == ' ' || *tok == '\t' )
 			tok++;
+		end = tok + strlen( tok );
+		while( end > tok && (end[-1] == ' ' || end[-1] == '\t') )
+			*--end = '\0';
 		if( inet_pton(AF_INET, tok, &a) == 1 ){
 			memcpy(&mqtt_wildcard_allow[mqtt_wildcard_allow_count], &a.s_addr, sizeof(uint32_t));
 			mqtt_wildcard_allow_count++;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the ephemeral Modbus exception-response burst input for rule 239.
 
-The P13 cyberlab suite has no capture containing Modbus exception responses, so
+The supplied synthetic validation suite has no capture containing Modbus exception responses, so
 make check generates this small synthetic Ethernet/IPv4/TCP capture when the
 plugin-dependent test is enabled. The capture is deterministic and uses only
 TEST-NET addresses. It contains one TCP connection and ten read requests that

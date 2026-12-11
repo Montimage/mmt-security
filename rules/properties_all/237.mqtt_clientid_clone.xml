@@ -40,9 +40,9 @@
      are indistinguishable here. CONNECT packets split across TCP segments, MQTT over TLS/WebSocket,
      or traffic the plugin cannot parse are missed.
 
-     Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
-     UC4-mqtt-clientid-clone 56911261d179d46d0f7ab46f9c33ae617b8723e7463c544399cf56bf0b924c22; benign
-     29c978034fc0505e3516d542cf9aca66bd6f45fe4350795fe87ecaa6abc214b5 and UC4-mqtt-benign
+     Validation trace (supplied synthetic lab suite, SHA-256): attack
+     mqtt-clientid-clone 56911261d179d46d0f7ab46f9c33ae617b8723e7463c544399cf56bf0b924c22; benign
+     29c978034fc0505e3516d542cf9aca66bd6f45fe4350795fe87ecaa6abc214b5 and mqtt-benign
      04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165 use distinct identifiers.
 
      Sources fetched/read: MQTT Version 3.1.1 OASIS Standard, section 3.1.3.2 Client Identifier and

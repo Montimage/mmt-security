@@ -35,10 +35,10 @@
      TCP, so a wildcard in a later filter, a split control packet, MQTT over TLS or WebSocket, MQTT over IPv6 (the allowlist key is the IPv4 ip.src
      attribute), or MQTT misparsed by the built-in dissector is missed. A benign non-wildcard subscription does not match.
 
-     Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
-     UC4-mqtt-wildcard-subscribe 0636307e02116a55b1754bac425f34d6e71bad870459a17070172437a20f37e4 has
+     Validation trace (supplied synthetic lab suite, SHA-256): attack
+     mqtt-wildcard-subscribe 0636307e02116a55b1754bac425f34d6e71bad870459a17070172437a20f37e4 has
      one `#` subscription; benign 668b675b45475957f08c27e1617eb6349a5b30ca1447badef9faba1e07167acb
-     and UC4-mqtt-benign 04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165 do not.
+     and mqtt-benign 04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165 do not.
 
      Sources fetched/read: MQTT Version 3.1.1 OASIS Standard, sections 3.8 and 4.7.1
      (https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html), for SUBSCRIBE and wildcard

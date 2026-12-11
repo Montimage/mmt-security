@@ -34,8 +34,8 @@
      control functions other than 0x05, 0x28 and 0x29. IPv6 clients are not keyed because the rule uses
      the IPv4 ip.src attribute.
 
-     Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
-     UC2-s7comm-write-stop 10d8b1d00ead4e6b134dfae5f4347696f30b73242d03a8f7507c3dfbd724319d has one
+     Validation trace (supplied synthetic lab suite, SHA-256): attack
+     s7comm-write-stop 10d8b1d00ead4e6b134dfae5f4347696f30b73242d03a8f7507c3dfbd724319d has one
      client-to-server Write Var and one PLC Stop; benign
      3d5f611e381fc29a65895db5a66174f300afebda4b898562e2d7b873f5cce72d has Read Var traffic and neither.
 

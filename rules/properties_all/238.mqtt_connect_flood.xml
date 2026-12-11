@@ -35,9 +35,9 @@
      TLS/WebSocket, sent over IPv6 (the counter keys the IPv4 ip.src and ip.dst attributes), or split
      so that the plugin cannot parse CONNECT is missed.
 
-     Validation traces (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
-     UC4-mqtt-connect-flood 7e482f7e967df580dd28450f06a52657bad901ff9a9b72dffc720e9de894a729; benign
-     fcd413ab49697d91e37efe5c269e2043ac8c88bb5e0265e27af62152623b6c74 and UC4-mqtt-benign
+     Validation traces (supplied synthetic lab suite, SHA-256): attack
+     mqtt-connect-flood 7e482f7e967df580dd28450f06a52657bad901ff9a9b72dffc720e9de894a729; benign
+     fcd413ab49697d91e37efe5c269e2043ac8c88bb5e0265e27af62152623b6c74 and mqtt-benign
      04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165.
 
      Sources fetched/read: MQTT Version 3.1.1 OASIS Standard, section 3.1 CONNECT

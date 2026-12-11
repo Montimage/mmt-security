@@ -39,17 +39,17 @@
 
      Evasions and validation gap: an attacker can stay below the limit in every fixed window, use
      enough pairs or IPv6 (the counter keys the IPv4 ip.src and ip.dst attributes), use another port,
-     tunnel the traffic, or split ADUs so the plugin cannot parse them. None of the supplied cyberlab
+     tunnel the traffic, or split ADUs so the plugin cannot parse them. None of the supplied validation
      attack or benign traces contains a decoded Modbus exception, so the positive validation for this
      rule is an ephemeral synthetic trace of ten well-formed exception responses, generated only for
      the test run and not committed; the rule is also required to stay silent on every supplied
      attack and benign lab trace.
 
-     Validation inputs (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): the
-     supplied Modbus traces used for negative validation are UC2-modbus-injection benign
-     8a0e7c0bc4545b171e04f28e8e53f50a2177507c0c3610171309d2cbdbcf3a87, UC3-modbus-unauth-write benign
-     72990adcad16a19c3f5fef931179a6b30f0de10733fe37fb2ca9d58cb35cb5bd, UC3-modbus-flood benign
-     03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and UC3-modbus-polling benign
+     Validation inputs (supplied synthetic lab suite, SHA-256): the
+     supplied Modbus traces used for negative validation are modbus-injection benign
+     8a0e7c0bc4545b171e04f28e8e53f50a2177507c0c3610171309d2cbdbcf3a87, modbus-unauth-write benign
+     72990adcad16a19c3f5fef931179a6b30f0de10733fe37fb2ca9d58cb35cb5bd, modbus-flood benign
+     03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and modbus-polling benign
      d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb.
 
      Sources fetched/read: Modbus Application Protocol Specification V1.1b3, exception responses and

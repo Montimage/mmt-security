@@ -395,7 +395,7 @@ _prepare: compile_rule standalone sample_rules $(ISSUE53_RULE_TARGETS)
 $(ISSUE53_RULE_SO): rules/%.so: rules/properties_all/%.xml compile_rule
 	$(QUIET) ./$(MAIN_GEN_PLUGIN) $@ $<
 
-# The supplied cyberlab suite has no Modbus exception attack capture. This
+# The supplied validation suite has no Modbus exception attack capture. This
 # generated trace is test input created at build time; it is not a committed
 # pcap and the target is used only when the three plugin libraries are present.
 check/pcap/plugin.239.modbus-exception-burst.attack.pcap: check/plugin_traces/make_modbus_exception_pcap.py

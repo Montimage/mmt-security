@@ -35,10 +35,10 @@
      pairs, using a port other than 502, using IPv6 (the counter keys the IPv4 ip.src and ip.dst
      attributes), or split so that the plugin does not decode the first ADU is missed.
 
-     Validation traces (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
-     UC3-modbus-flood 38d347a8fa78645dc3feffde94d9e10b33bc1aa01a056886bc7bba6be84b1ac5; benign
-     UC3-modbus-flood 03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and benign-only
-     UC3-modbus-polling d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb.
+     Validation traces (supplied synthetic lab suite, SHA-256): attack
+     modbus-flood 38d347a8fa78645dc3feffde94d9e10b33bc1aa01a056886bc7bba6be84b1ac5; benign
+     modbus-flood 03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and benign-only
+     modbus-polling d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb.
 
      Sources fetched/read: MITRE ATT&CK for ICS T0814 (https://attack.mitre.org/techniques/T0814/),
      which describes high-volume requests in a short time; CAPEC-125; Modbus Application Protocol

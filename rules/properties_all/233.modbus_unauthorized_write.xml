@@ -40,10 +40,10 @@
      does not reassemble a segmented ADU, so Modbus on another port or a split write is missed. IPv6
      writers are not keyed because the rule uses the IPv4 ip.src attribute.
 
-     Validation traces (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv):
-     attacks UC2-modbus-injection 54a16e8464ce99d738abbe5121b6fc632f647ec88d4394f3d0ab5cf74f3a90ab
-     and UC3-modbus-unauth-write 5a8fd2c3a6e239f9fdd4ac1418efda11af6540085a89a7010de9fd1da3c8902f;
-     benign counterparts and UC3-modbus-polling have polling reads and no writes.
+     Validation traces (supplied synthetic lab suite, SHA-256):
+     attacks modbus-injection 54a16e8464ce99d738abbe5121b6fc632f647ec88d4394f3d0ab5cf74f3a90ab
+     and modbus-unauth-write 5a8fd2c3a6e239f9fdd4ac1418efda11af6540085a89a7010de9fd1da3c8902f;
+     their benign counterparts and the modbus-polling capture have polling reads and no writes.
 
      Sources fetched/read: Modbus Application Protocol Specification V1.1b3 (public function codes,
      https://www.modbus.org/file/secure/modbusprotocolspecification.pdf); MITRE ATT&CK for ICS T0855,

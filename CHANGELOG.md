@@ -1,3 +1,6 @@
+# Unreleased
+- rules 233-239 (in rules/properties_all) for Modbus/TCP, S7comm and MQTT abuse on the mmt-plugin-generator Modbus, s7comm_ext and mqtt_ext plugins; conditional make check coverage with cyberlab attack/benign captures (doc/rule.md, section 7); alerts carry ip.src, ip.dst, tcp.src_port and tcp.dest_port
+
 # Version 1.2.20 (05 Nov 2026)
 - fixed bugs
 - new rules for DICOM, RDP honepot

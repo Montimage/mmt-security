@@ -1,0 +1,154 @@
+<beginning>
+<!-- Detection Rule 239: Modbus/TCP exception-response burst.
+     Needs the Modbus/TCP protocol plugin `modbus_example` (id 950) of mmt-plugin-generator
+     (examples/modbus, https://github.com/Montimage/mmt-plugin-generator) installed in the probe's
+     MMT-DPI plugin folder when mmt-security is built (`make gen_dpi` lists the protocols that
+     mmt-dpi loads), and in the probe at run time. The plugin registers its protocol under the
+     upper-cased label, MODBUS_EXAMPLE, which mmt-security matches case-sensitively.
+
+     Attack: A Modbus/TCP client probes invalid addresses or functions and the server answers with a burst of exception responses.
+     Signal: server-to-client MODBUS_EXAMPLE responses with exception 1 on TCP source port 502, counted per server/client pair in a one-second default window; distinctive because the supplied benign polling traces contain no exception response.
+     Sources: https://attack.mitre.org/techniques/T0861/; https://www.modbus.org/file/secure/modbusprotocolspecification.pdf
+     References: ATT&CK T0861; CVE none found
+
+     Attack: scanning or point/tag identification can try addresses, unit identifiers or functions that
+     the device does not implement. The server reports each failure as a Modbus exception response;
+     a burst of those responses is the visible server-side sign of the probing or of a badly wrong
+     client configuration. ATT&CK for ICS T0861 covers collection of point and tag values; repeated
+     negative answers are part of mapping what exists.
+
+     Signal: a server-to-client Modbus response whose function byte has the exception bit. The plugin
+     normalizes that bit into MODBUS_EXAMPLE.exception and leaves the original function in
+     MODBUS_EXAMPLE.function_code; the response direction is identified by TCP source port 502.
+     Request packets and successful responses do not match.
+
+     Rule logic: for each IPv4 server/client pair, count exception responses in a fixed window. More
+     than MMT_SEC_MODBUS_EXCEPTION_LIMIT exceptions inside MMT_SEC_MODBUS_EXCEPTION_WINDOW_S seconds
+     is reported once per window. The defaults are 5 exceptions in 1 second. They are deliberately
+     conservative: every supplied benign Modbus validation capture uses valid read polling and has
+     zero decoded exceptions, while the attack class is repetition rather than one isolated bad
+     request. They are deployment parameters, not constants of the Modbus specification; tune them
+     when a device legitimately rejects occasional polls. The per-thread table tracks 4096
+     server/client pairs. Alerts carry ip.src, ip.dst, tcp.src_port, tcp.dest_port,
+     MODBUS_EXAMPLE.function_code, MODBUS_EXAMPLE.exception and MODBUS_EXAMPLE.exception_code.
+
+     Look-alikes: a misconfigured gateway, commissioning tool or client polling a point that was
+     removed can produce repeated exceptions without hostile intent. Lowering the limit makes those
+     visible sooner; raising it suppresses them. A single exception does not match the default burst
+     semantics.
+
+     Evasions and validation gap: an attacker can stay below the limit in every fixed window, use
+     enough pairs or IPv6 (the counter keys the IPv4 ip.src and ip.dst attributes), use another port,
+     tunnel the traffic, or split ADUs so the plugin cannot parse them. None of the supplied cyberlab
+     attack or benign traces contains a decoded Modbus exception, so the positive validation for this
+     rule is an ephemeral synthetic trace of ten well-formed exception responses, generated only for
+     the test run and not committed; the rule is also required to stay silent on every supplied
+     attack and benign lab trace.
+
+     Validation inputs (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): the
+     supplied Modbus traces used for negative validation are UC2-modbus-injection benign
+     8a0e7c0bc4545b171e04f28e8e53f50a2177507c0c3610171309d2cbdbcf3a87, UC3-modbus-unauth-write benign
+     72990adcad16a19c3f5fef931179a6b30f0de10733fe37fb2ca9d58cb35cb5bd, UC3-modbus-flood benign
+     03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and UC3-modbus-polling benign
+     d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb.
+
+     Sources fetched/read: Modbus Application Protocol Specification V1.1b3, exception responses and
+     exception codes (https://www.modbus.org/file/secure/modbusprotocolspecification.pdf); MITRE
+     ATT&CK for ICS T0861 (https://attack.mitre.org/techniques/T0861/); mmt-plugin-generator
+     examples/modbus plugin.yaml and examples/README.md. CVE: none found - searched MITRE CVE and
+     the issue/lab references for a protocol-abuse CVE.
+-->
+<embedded_functions><![CDATA[
+#include <sys/time.h>
+
+#define MODBUS_EXCEPTION_SLOTS 4096
+#define MODBUS_EXCEPTION_PROBES 8
+
+struct modbus_exception_slot {
+	uint32_t server;
+	uint32_t client;
+	uint8_t  used;
+	uint8_t  reported;
+	uint32_t count;
+	double   window_start;
+	double   last_seen;
+};
+
+static __thread struct modbus_exception_slot modbus_exception_table[MODBUS_EXCEPTION_SLOTS];
+static uint32_t modbus_exception_limit = 5;
+static double   modbus_exception_window_s = 1.0;
+
+void on_load(){
+	const char *str = getenv("MMT_SEC_MODBUS_EXCEPTION_LIMIT");
+	if( str != NULL && atoi( str ) > 0 )
+		modbus_exception_limit = (uint32_t) atoi( str );
+	str = getenv("MMT_SEC_MODBUS_EXCEPTION_WINDOW_S");
+	if( str != NULL && atof( str ) > 0 )
+		modbus_exception_window_s = atof( str );
+}
+
+void on_unload(){
+}
+
+static inline double em_modbus_exception_time_seconds( const void *utime ){
+	const struct timeval *tv = (const struct timeval *) utime;
+	if( tv == NULL )
+		return 0.0;
+	return (double) tv->tv_sec + (double) tv->tv_usec / 1000000.0;
+}
+
+/* Returns 1 once per fixed window, on the exception response that makes a
+   server/client pair exceed the configured limit. */
+static inline int em_modbus_exception_burst( const char *ip_src, const char *ip_dst, const void *utime ){
+	uint32_t server, client, h, i;
+	double now;
+	struct modbus_exception_slot *s = NULL, *oldest = NULL;
+
+	if( ip_src == NULL || ip_dst == NULL || utime == NULL )
+		return 0;
+	memcpy( &server, ip_src, sizeof( server ) );
+	memcpy( &client, ip_dst, sizeof( client ) );
+	now = em_modbus_exception_time_seconds( utime );
+
+	h = (server * 2654435761u) ^ (client * 40503u);
+	for( i = 0; i < MODBUS_EXCEPTION_PROBES; i++ ){
+		struct modbus_exception_slot *c = &modbus_exception_table[ (h + i) % MODBUS_EXCEPTION_SLOTS ];
+		if( c->used && c->server == server && c->client == client ){
+			s = c;
+			break;
+		}
+		if( oldest == NULL || !c->used || (oldest->used && c->last_seen < oldest->last_seen) )
+			oldest = c;
+	}
+	if( s == NULL ){
+		s = oldest;
+		if( s == NULL )
+			return 0;
+		s->used = 1;
+		s->server = server;
+		s->client = client;
+		s->count = 0;
+		s->reported = 0;
+		s->window_start = now;
+	}
+	s->last_seen = now;
+	if( now - s->window_start >= modbus_exception_window_s ){
+		s->window_start = now;
+		s->count = 0;
+		s->reported = 0;
+	}
+	s->count++;
+	if( s->count > modbus_exception_limit && !s->reported ){
+		s->reported = 1;
+		return 1;
+	}
+	return 0;
+}
+]]></embedded_functions>
+
+<property property_id="239" type_property="ATTACK"
+     description="Modbus/TCP exception-response burst: one server/client pair sends more than MMT_SEC_MODBUS_EXCEPTION_LIMIT (default 5) exceptions within MMT_SEC_MODBUS_EXCEPTION_WINDOW_S (default 1) seconds">
+    <event description="Server-to-client Modbus exception response over the burst limit"
+        boolean_expression="((MODBUS_EXAMPLE.exception == 1) &amp;&amp; ((MODBUS_EXAMPLE.exception_code &gt; 0) &amp;&amp; ((MODBUS_EXAMPLE.function_code &gt; 0) &amp;&amp; ((tcp.src_port == 502) &amp;&amp; ((tcp.dest_port &gt; 0) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; (#em_modbus_exception_burst(ip.src, ip.dst, meta.utime) == 1)))))))"/>
+</property>
+</beginning>

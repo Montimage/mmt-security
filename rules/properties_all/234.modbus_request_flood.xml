@@ -1,0 +1,143 @@
+<beginning>
+<!-- Detection Rule 234: Modbus/TCP request flooding from one client to one server.
+     Needs the Modbus/TCP protocol plugin `modbus_example` (id 950) of mmt-plugin-generator
+     (examples/modbus, https://github.com/Montimage/mmt-plugin-generator) installed in the probe's
+     MMT-DPI plugin folder when mmt-security is built (`make gen_dpi` lists the protocols that
+     mmt-dpi loads), and in the probe at run time. The plugin registers its protocol under the
+     upper-cased label, MODBUS_EXAMPLE, which mmt-security matches case-sensitively.
+
+     Attack: A Modbus/TCP client overwhelms a server with a high-rate burst of requests.
+     Signal: client-to-server MODBUS_EXAMPLE requests on TCP destination port 502, counted per client/server pair in a one-second default window; distinctive because benign polling stays below the documented default.
+     Sources: https://attack.mitre.org/techniques/T0814/; detection: none found - searched public Modbus security guidance and the supplied lab documentation
+     References: ATT&CK T0814; CVE none found
+
+     Attack: a client overwhelms a Modbus server with a high volume of requests in a short time.
+     ATT&CK for ICS T0814 (Denial of Service) explicitly describes overwhelming a target device with
+     requests; CAPEC-125 is the generic flooding pattern.
+
+     Signal: client-to-server Modbus requests on TCP destination port 502. All function codes count;
+     the lab flood uses Read Holding Registers (function 3), so a rule limited to writes would miss it.
+
+     Rule logic: for each IPv4 client/server pair, count requests in a fixed window. More than
+     MMT_SEC_MODBUS_FLOOD_LIMIT requests inside MMT_SEC_MODBUS_FLOOD_WINDOW_S seconds is reported once
+     per window. The defaults are 20 requests in 1 second. They are justified by the validation data:
+     the benign Modbus polling captures have 46 requests in about 8.15 s as a whole (about 6 requests
+     in any one-second window per client, split across two servers), while the attack trace carries
+     100 function-3 requests and its verification requires at least 40 in a two-second window. The
+     default therefore sits above the supplied benign polling rate and below the attack rate. It is a
+     deployment parameter, not a universal Modbus rate limit; tune both variables for the polled
+     inventory. The per-thread table tracks 4096 client/server pairs; a pair evicted after unusual
+     churn restarts as a new pair. Alerts carry ip.src, ip.dst, tcp.src_port and tcp.dest_port.
+
+     Look-alikes: fast scanning, batch commissioning or a very short polling period can cross the
+     default. Raising the limit or the window makes the rule less sensitive; lowering them does the
+     reverse. A flood spread below the limit in every window, sent by enough distinct client/server
+     pairs, using a port other than 502, using IPv6 (the counter keys the IPv4 ip.src and ip.dst
+     attributes), or split so that the plugin does not decode the first ADU is missed.
+
+     Validation traces (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
+     UC3-modbus-flood 38d347a8fa78645dc3feffde94d9e10b33bc1aa01a056886bc7bba6be84b1ac5; benign
+     UC3-modbus-flood 03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d and benign-only
+     UC3-modbus-polling d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb.
+
+     Sources fetched/read: MITRE ATT&CK for ICS T0814 (https://attack.mitre.org/techniques/T0814/),
+     which describes high-volume requests in a short time; CAPEC-125; Modbus Application Protocol
+     Specification V1.1b3 (https://www.modbus.org/file/secure/modbusprotocolspecification.pdf);
+     mmt-plugin-generator examples/modbus plugin.yaml and examples/README.md; the lab attack.md,
+     benign.md and verify.json files named above. CVE: none found - searched MITRE CVE and the
+     issue/lab references for a protocol-abuse CVE.
+-->
+<embedded_functions><![CDATA[
+#include <sys/time.h>
+
+#define MODBUS_FLOOD_SLOTS 4096
+#define MODBUS_FLOOD_PROBES 8
+
+struct modbus_flood_slot {
+	uint32_t src;
+	uint32_t dst;
+	uint8_t  used;
+	uint8_t  reported;
+	uint32_t count;
+	double   window_start;
+	double   last_seen;
+};
+
+static __thread struct modbus_flood_slot modbus_flood_table[MODBUS_FLOOD_SLOTS];
+static uint32_t modbus_flood_limit = 20;
+static double   modbus_flood_window_s = 1.0;
+
+void on_load(){
+	const char *str = getenv("MMT_SEC_MODBUS_FLOOD_LIMIT");
+	if( str != NULL && atoi( str ) > 0 )
+		modbus_flood_limit = (uint32_t) atoi( str );
+	str = getenv("MMT_SEC_MODBUS_FLOOD_WINDOW_S");
+	if( str != NULL && atof( str ) > 0 )
+		modbus_flood_window_s = atof( str );
+}
+
+void on_unload(){
+}
+
+static inline double em_modbus_time_seconds( const void *utime ){
+	const struct timeval *tv = (const struct timeval *) utime;
+	if( tv == NULL )
+		return 0.0;
+	return (double) tv->tv_sec + (double) tv->tv_usec / 1000000.0;
+}
+
+/* Returns 1 once per fixed window, on the request that makes a client/server
+   pair exceed the configured limit. */
+static inline int em_modbus_request_flood( const char *ip_src, const char *ip_dst, const void *utime ){
+	uint32_t src, dst, h, i;
+	double now;
+	struct modbus_flood_slot *s = NULL, *oldest = NULL;
+
+	if( ip_src == NULL || ip_dst == NULL || utime == NULL )
+		return 0;
+	memcpy( &src, ip_src, sizeof( src ) );
+	memcpy( &dst, ip_dst, sizeof( dst ) );
+	now = em_modbus_time_seconds( utime );
+
+	h = (src * 2654435761u) ^ (dst * 40503u);
+	for( i = 0; i < MODBUS_FLOOD_PROBES; i++ ){
+		struct modbus_flood_slot *c = &modbus_flood_table[ (h + i) % MODBUS_FLOOD_SLOTS ];
+		if( c->used && c->src == src && c->dst == dst ){
+			s = c;
+			break;
+		}
+		if( oldest == NULL || !c->used || (oldest->used && c->last_seen < oldest->last_seen) )
+			oldest = c;
+	}
+	if( s == NULL ){
+		s = oldest;
+		if( s == NULL )
+			return 0;
+		s->used = 1;
+		s->src = src;
+		s->dst = dst;
+		s->count = 0;
+		s->reported = 0;
+		s->window_start = now;
+	}
+	s->last_seen = now;
+	if( now - s->window_start >= modbus_flood_window_s ){
+		s->window_start = now;
+		s->count = 0;
+		s->reported = 0;
+	}
+	s->count++;
+	if( s->count > modbus_flood_limit && !s->reported ){
+		s->reported = 1;
+		return 1;
+	}
+	return 0;
+}
+]]></embedded_functions>
+
+<property property_id="234" type_property="ATTACK"
+     description="Modbus/TCP request flooding: one client/server pair sends more than MMT_SEC_MODBUS_FLOOD_LIMIT (default 20) requests within MMT_SEC_MODBUS_FLOOD_WINDOW_S (default 1) seconds">
+    <event description="Client-to-server Modbus request over the flood limit"
+        boolean_expression="((MODBUS_EXAMPLE.function_code &gt; 0) &amp;&amp; ((tcp.dest_port == 502) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; (#em_modbus_request_flood(ip.src, ip.dst, meta.utime) == 1)))))"/>
+</property>
+</beginning>

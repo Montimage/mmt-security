@@ -346,15 +346,41 @@ clean-rules:
 clean: clean-rules
 	$(QUIET) $(RM) $(LIB_NAME).* $(MAIN_OBJS) $(LIB_OBJS) $(OUTPUT) test.* \
 			$(MAIN_DPI) $(MAIN_GEN_PLUGIN) $(MAIN_PLUGIN_INFO) $(MAIN_STAND_ALONE) $(MAIN_SEC_SERVER)\
-			$(RULE_OBJS) $(TMP_DIR)
+			$(RULE_OBJS) $(TMP_DIR) check/pcap/plugin.239.modbus-exception-burst.attack.pcap
 	
 clean-all: clean
 	$(QUIET) $(RM) $(MMT_DPI_HEADER)
-	
 ################################################################################
 # Auto test 
 ################################################################################
-NAMES := $(sort $(patsubst check/pcap/%.pcap,%, $(wildcard check/pcap/*.pcap)))
+
+# Rules 233-239 depend on the Modbus, S7comm and MQTT plugins. They can compile
+# only when mmt_dpi.h was generated while those plugins were visible to mmt-dpi,
+# so their positive checks are enabled only when all three plugin libraries are
+# present in MMT_DPI_PLUGINS_DIR. In a stock mmt-dpi environment the pcaps stay
+# in check/pcap but make check skips them and still exercises the shipped rules.
+ISSUE53_RULE_STEMS := 233.modbus_unauthorized_write 234.modbus_request_flood \
+	235.s7comm_write_stop 236.mqtt_wildcard_subscribe 237.mqtt_clientid_clone \
+	238.mqtt_connect_flood 239.modbus_exception_burst
+ISSUE53_RULE_SO := $(patsubst %,rules/%.so,$(ISSUE53_RULE_STEMS))
+ISSUE53_TEST_NAMES := plugin.233.modbus-unauth-write.attack \
+	plugin.233.modbus-unauth-write.benign plugin.234.modbus-flood.attack \
+	plugin.234.modbus-flood.benign plugin.235.s7comm-write-stop.attack \
+	plugin.235.s7comm-write-stop.benign plugin.236.mqtt-wildcard-subscribe.attack \
+	plugin.236.mqtt-wildcard-subscribe.benign plugin.237.mqtt-clientid-clone.attack \
+	plugin.237.mqtt-clientid-clone.benign plugin.238.mqtt-connect-flood.attack \
+	plugin.238.mqtt-connect-flood.benign plugin.239.modbus-exception-burst.attack \
+	plugin.modbus-polling.benign plugin.mqtt-benign.benign
+NAMES := $(filter-out $(ISSUE53_TEST_NAMES),$(sort $(patsubst check/pcap/%.pcap,%, $(wildcard check/pcap/*.pcap))))
+ISSUE53_PLUGINS_PRESENT := $(shell \
+	if [ -n "$(MMT_DPI_PLUGINS_DIR)" ] \
+		&& [ -f "$(MMT_DPI_PLUGINS_DIR)/mmtp_modbus_example.so" ] \
+		&& [ -f "$(MMT_DPI_PLUGINS_DIR)/mmtp_s7comm_ext_example.so" ] \
+		&& [ -f "$(MMT_DPI_PLUGINS_DIR)/mmtp_mqtt_ext_example.so" ]; then echo 1; fi)
+ifeq ($(ISSUE53_PLUGINS_PRESENT),1)
+  NAMES += $(ISSUE53_TEST_NAMES)
+  ISSUE53_RULE_TARGETS := $(ISSUE53_RULE_SO)
+endif
 
 ifdef VAL
   VALGRIND = valgrind --leak-check=yes
@@ -363,8 +389,17 @@ else
 endif
 
 TEST_INDEX=1
-_prepare: compile_rule standalone sample_rules
+_prepare: compile_rule standalone sample_rules $(ISSUE53_RULE_TARGETS)
 	@echo "==============================="
+
+$(ISSUE53_RULE_SO): rules/%.so: rules/properties_all/%.xml compile_rule
+	$(QUIET) ./$(MAIN_GEN_PLUGIN) $@ $<
+
+# The supplied cyberlab suite has no Modbus exception attack capture. This
+# generated trace is test input created at build time; it is not a committed
+# pcap and the target is used only when the three plugin libraries are present.
+check/pcap/plugin.239.modbus-exception-burst.attack.pcap: check/plugin_traces/make_modbus_exception_pcap.py
+	$(QUIET) python3 check/plugin_traces/make_modbus_exception_pcap.py $@ 10
 check/expect/%.csv :
 	@echo "  => not found expected result: $@"
 	@exit 1
@@ -376,9 +411,13 @@ _print.%:
 	@echo "$(TEST_INDEX). Testing $*"
 	$(eval TEST_INDEX=$(shell echo $$(($(TEST_INDEX)+1))))
 #one test
+# The plugin.* lab captures exercise only the new protocol-plugin rules. Rules
+# 44, 45 and 56 are noisy on several of those captures (the known false
+# positives of issue #30), so those three unrelated rules are excluded there.
 _check.%: _print.% check/expect/%.csv check/pcap/%.pcap
 	$(QUIET) $(RM) /tmp/mmt-security*.csv
-	$(QUIET) bash -c "$(VALGRIND) ./$(MAIN_STAND_ALONE) -t check/pcap/$*.pcap -f /tmp/"
+	$(QUIET) bash -c 'xopt=""; case "$*" in plugin.*) xopt="-x 44,45,56";; esac; \
+		$(VALGRIND) ./$(MAIN_STAND_ALONE) $$xopt -t check/pcap/$*.pcap -f /tmp/'
 #starting by rule id (rm timestamp, filename, probe-id)
 	$(QUIET) bash -c "cut -d, -f5- /tmp/mmt-security*.csv  > /tmp/mmt-security-res.csv"
 	$(QUIET) bash -c "cut -d, -f5- check/expect/$*.csv     > /tmp/mmt-security-expect.csv"

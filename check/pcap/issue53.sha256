@@ -1,0 +1,19 @@
+# Issue 53 check captures: file, sha256, authoritative cyberlab source.
+# Hashes are copied from reports/P13-traces.tsv; verify with sha256sum.
+plugin.233.modbus-unauth-write.attack.pcap 5a8fd2c3a6e239f9fdd4ac1418efda11af6540085a89a7010de9fd1da3c8902f labs/UC3-modbus-unauth-write/out/attack.pcap
+plugin.233.modbus-unauth-write.benign.pcap 72990adcad16a19c3f5fef931179a6b30f0de10733fe37fb2ca9d58cb35cb5bd labs/UC3-modbus-unauth-write/out/benign.pcap
+plugin.234.modbus-flood.attack.pcap 38d347a8fa78645dc3feffde94d9e10b33bc1aa01a056886bc7bba6be84b1ac5 labs/UC3-modbus-flood/out/attack.pcap
+plugin.234.modbus-flood.benign.pcap 03d4976cbb99a1c07fd96f8fa2675a68909d9c103d81229853c209d89ac1020d labs/UC3-modbus-flood/out/benign.pcap
+plugin.235.s7comm-write-stop.attack.pcap 10d8b1d00ead4e6b134dfae5f4347696f30b73242d03a8f7507c3dfbd724319d labs/UC2-s7comm-write-stop/out/attack.pcap
+plugin.235.s7comm-write-stop.benign.pcap 3d5f611e381fc29a65895db5a66174f300afebda4b898562e2d7b873f5cce72d labs/UC2-s7comm-write-stop/out/benign.pcap
+plugin.236.mqtt-wildcard-subscribe.attack.pcap 0636307e02116a55b1754bac425f34d6e71bad870459a17070172437a20f37e4 labs/UC4-mqtt-wildcard-subscribe/out/attack.pcap
+plugin.236.mqtt-wildcard-subscribe.benign.pcap 668b675b45475957f08c27e1617eb6349a5b30ca1447badef9faba1e07167acb labs/UC4-mqtt-wildcard-subscribe/out/benign.pcap
+plugin.237.mqtt-clientid-clone.attack.pcap 56911261d179d46d0f7ab46f9c33ae617b8723e7463c544399cf56bf0b924c22 labs/UC4-mqtt-clientid-clone/out/attack.pcap
+plugin.237.mqtt-clientid-clone.benign.pcap 29c978034fc0505e3516d542cf9aca66bd6f45fe4350795fe87ecaa6abc214b5 labs/UC4-mqtt-clientid-clone/out/benign.pcap
+plugin.238.mqtt-connect-flood.attack.pcap 7e482f7e967df580dd28450f06a52657bad901ff9a9b72dffc720e9de894a729 labs/UC4-mqtt-connect-flood/out/attack.pcap
+plugin.238.mqtt-connect-flood.benign.pcap fcd413ab49697d91e37efe5c269e2043ac8c88bb5e0265e27af62152623b6c74 labs/UC4-mqtt-connect-flood/out/benign.pcap
+plugin.modbus-polling.benign.pcap d54c1057a95df712aa78926217937c9c00a4265dcedf1525d518519cae176fdb labs/UC3-modbus-polling/out/benign.pcap
+plugin.mqtt-benign.benign.pcap 04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165 labs/UC4-mqtt-benign/out/benign.pcap
+# plugin.239.modbus-exception-burst.attack.pcap is generated at test time by
+# check/plugin_traces/make_modbus_exception_pcap.py because the supplied P13
+# cyberlab suite contains no Modbus exception-response attack capture.

@@ -1,0 +1,144 @@
+<beginning>
+<!-- Detection Rule 233: Modbus/TCP write request by an unauthorized or previously unseen writer.
+     Needs the Modbus/TCP protocol plugin `modbus_example` (id 950) of mmt-plugin-generator
+     (examples/modbus, https://github.com/Montimage/mmt-plugin-generator) installed in the probe's
+     MMT-DPI plugin folder when mmt-security is built (`make gen_dpi` lists the protocols that
+     mmt-dpi loads), and in the probe at run time. The plugin registers its protocol under the
+     upper-cased label, MODBUS_EXAMPLE, which mmt-security matches case-sensitively.
+
+     Attack: An unauthorized Modbus/TCP client writes coils or registers and changes the controlled process.
+     Signal: client-to-server MODBUS_EXAMPLE function 5, 6, 15 or 16 on TCP destination port 502; distinctive because polling reads do not carry these write function codes.
+     Sources: https://attack.mitre.org/techniques/T0836/; detection: none found - searched public Modbus security guidance and the supplied lab documentation
+     References: ATT&CK T0855, T0836; CVE none found
+
+     Attack: Modbus/TCP has no authentication. A host that can reach a server on TCP port 502 can
+     send Write Single Coil (function 5), Write Single Register (6), Write Multiple Coils (15) or
+     Write Multiple Registers (16), changing coils or holding registers and therefore the controlled
+     process. This is ATT&CK for ICS T0855 (Unauthorized Command Message) and, when values or
+     parameters are changed, T0836 (Modify Parameter); FrostyGoop is documented as reading and
+     writing registers through Modbus commands.
+
+     Signal: a client-to-server Modbus write request (one of those four function codes, TCP
+     destination port 502). The response is not matched, so a write is not reported twice.
+
+     Rule logic: MMT_SEC_MODBUS_WRITE_ALLOW is a comma-separated list of IPv4 addresses allowed to
+     write (empty by default). When it is set, every write request from another address is reported.
+     When it is empty, the first write request seen from each source address is reported once; later
+     writes from that address are already "seen writer" events, not another first appearance. With an
+     empty list this is change detection, not proof of authorization: set it to the engineering or
+     control hosts that are expected to write. The bounded per-thread table holds 4096 writers; a
+     writer evicted after unusual churn can be reported once again. Alerts carry ip.src, ip.dst,
+     tcp.src_port and tcp.dest_port for attribution and blocking.
+
+     Thresholds: there is no count or time threshold. The only detection parameter is
+     MMT_SEC_MODBUS_WRITE_ALLOW; writes are safety-relevant individual commands, so one request is
+     enough to report.
+
+     Look-alikes: a legitimate engineering workstation writing a coil or register alerts unless its
+     address is in MMT_SEC_MODBUS_WRITE_ALLOW. A capture that starts after regular writes have begun
+     can show its first captured write as a new writer. The plugin classifies only TCP port 502 and
+     does not reassemble a segmented ADU, so Modbus on another port or a split write is missed. IPv6
+     writers are not keyed because the rule uses the IPv4 ip.src attribute.
+
+     Validation traces (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv):
+     attacks UC2-modbus-injection 54a16e8464ce99d738abbe5121b6fc632f647ec88d4394f3d0ab5cf74f3a90ab
+     and UC3-modbus-unauth-write 5a8fd2c3a6e239f9fdd4ac1418efda11af6540085a89a7010de9fd1da3c8902f;
+     benign counterparts and UC3-modbus-polling have polling reads and no writes.
+
+     Sources fetched/read: Modbus Application Protocol Specification V1.1b3 (public function codes,
+     https://www.modbus.org/file/secure/modbusprotocolspecification.pdf); MITRE ATT&CK for ICS T0855,
+     T0836 (https://attack.mitre.org/techniques/T0855/, /T0836/); mmt-plugin-generator examples/modbus
+     plugin.yaml and examples/README.md; the lab attack.md/verify.json files named above.
+     CVE: none found - searched MITRE CVE and the issue/lab references for a protocol-abuse CVE.
+-->
+<embedded_functions><![CDATA[
+#include <arpa/inet.h>
+#include <sys/time.h>
+
+#define MODBUS_WRITE_SLOTS 4096
+#define MODBUS_WRITE_PROBES 8
+#define MODBUS_WRITE_ALLOW_MAX 32
+
+struct modbus_write_slot {
+	uint32_t ip;
+	uint8_t  used;
+	uint8_t  seen;
+	time_t   last_seen;
+};
+
+static __thread struct modbus_write_slot modbus_write_table[MODBUS_WRITE_SLOTS];
+static uint32_t modbus_write_allow[MODBUS_WRITE_ALLOW_MAX];
+static int modbus_write_allow_count = 0;
+
+void on_load(){
+	char buf[512], *save = NULL, *tok;
+	const char *str = getenv("MMT_SEC_MODBUS_WRITE_ALLOW");
+
+	modbus_write_allow_count = 0;
+	if( str == NULL || *str == '\0' )
+		return;
+	snprintf(buf, sizeof(buf), "%s", str);
+	for( tok = strtok_r(buf, ",", &save);
+	     tok != NULL && modbus_write_allow_count < MODBUS_WRITE_ALLOW_MAX;
+	     tok = strtok_r(NULL, ",", &save) ){
+		struct in_addr a;
+		while( *tok == ' ' || *tok == '\t' )
+			tok++;
+		if( inet_pton(AF_INET, tok, &a) == 1 ){
+			memcpy(&modbus_write_allow[modbus_write_allow_count], &a.s_addr, sizeof(uint32_t));
+			modbus_write_allow_count++;
+		}
+	}
+}
+
+void on_unload(){
+}
+
+static inline int em_modbus_ip_allowed( uint32_t ip ){
+	int i;
+	for( i = 0; i < modbus_write_allow_count; i++ )
+		if( modbus_write_allow[i] == ip )
+			return 1;
+	return 0;
+}
+
+/* Returns 1 for a writer outside a configured allowlist. Without an allowlist,
+   returns 1 only for the first write seen from a source. */
+static inline int em_modbus_unauthorized_or_new_writer( const char *ip_src, const void *utime ){
+	uint32_t ip, h, i;
+	time_t now;
+	struct modbus_write_slot *s = NULL, *oldest = NULL;
+
+	if( ip_src == NULL )
+		return 0;
+	memcpy( &ip, ip_src, sizeof( ip ) );
+	if( modbus_write_allow_count > 0 )
+		return !em_modbus_ip_allowed( ip );
+
+	now = utime == NULL ? 0 : ((const struct timeval *) utime)->tv_sec;
+	h = ip * 2654435761u;
+	for( i = 0; i < MODBUS_WRITE_PROBES; i++ ){
+		struct modbus_write_slot *c = &modbus_write_table[ (h + i) % MODBUS_WRITE_SLOTS ];
+		if( c->used && c->ip == ip ){
+			c->last_seen = now;
+			return 0;
+		}
+		if( oldest == NULL || !c->used || (oldest->used && c->last_seen < oldest->last_seen) )
+			oldest = c;
+	}
+	if( oldest == NULL )
+		return 0;
+	oldest->used = 1;
+	oldest->seen = 1;
+	oldest->ip = ip;
+	oldest->last_seen = now;
+	return 1;
+}
+]]></embedded_functions>
+
+<property property_id="233" type_property="ATTACK"
+     description="Modbus/TCP write request (function 5, 6, 15 or 16) by an unauthorized or previously unseen writer; MMT_SEC_MODBUS_WRITE_ALLOW is a comma-separated IPv4 allowlist">
+    <event description="Client-to-server Modbus write request outside the write policy"
+        boolean_expression="((((MODBUS_EXAMPLE.function_code == 5) || (MODBUS_EXAMPLE.function_code == 6)) || ((MODBUS_EXAMPLE.function_code == 15) || (MODBUS_EXAMPLE.function_code == 16))) &amp;&amp; ((tcp.dest_port == 502) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; (#em_modbus_unauthorized_or_new_writer(ip.src, meta.utime) == 1)))))"/>
+</property>
+</beginning>

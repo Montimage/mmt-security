@@ -1,0 +1,101 @@
+<beginning>
+<!-- Detection Rule 235: S7comm Write Var, PI service/PLC control or PLC Stop request.
+     Needs the S7comm extension plugin `s7comm_ext_example` (id 975) of mmt-plugin-generator
+     (examples/s7comm_ext, https://github.com/Montimage/mmt-plugin-generator) installed in the probe's
+     MMT-DPI plugin folder when mmt-security is built (`make gen_dpi` lists the protocols that
+     mmt-dpi loads), and in the probe at run time. The extension keeps mmt-dpi's lower-case protocol
+     name, so rules use s7comm.function_code case-sensitively.
+
+     Attack: An unauthorized S7comm client writes controller memory or issues PLC control/stop functions.
+     Signal: client-to-server s7comm function 5, 40 or 41 on TCP destination port 102; distinctive because benign monitoring in the validation traffic uses Read Var and setup functions only.
+     Sources: https://attack.mitre.org/techniques/T0858/; detection: none found - searched public S7comm security guidance and the supplied lab documentation
+     References: ATT&CK T0855, T0858; CVE none found
+
+     Attack: Write Var (parameter function 0x05) changes controller memory. PI service/function 0x28
+     and PLC Stop/function 0x29 are engineering or operating-mode control functions; stopping a PLC
+     halts its program and forces outputs off. These are ATT&CK for ICS T0855 (Unauthorized Command
+     Message) and T0858 (Change Operating Mode).
+
+     Signal: a client-to-server S7comm Job carrying parameter function 5, 40 (0x28) or 41 (0x29),
+     identified by TCP destination port 102. Responses, whose destination is the client's ephemeral
+     port, do not match.
+
+     Rule logic: MMT_SEC_S7COMM_CONTROL_ALLOW is a comma-separated list of IPv4 addresses allowed to
+     issue these control commands (empty by default). A request from any other address is reported.
+     With the empty default every such request is reported: these are not polling operations and even
+     one unauthorized write or stop can change the process. There is no count or time threshold; the
+     only detection parameter is the allowlist. Alerts carry ip.src, ip.dst, tcp.src_port and
+     tcp.dest_port.
+
+     Look-alikes: a legitimate engineering workstation writing a DB or changing PLC state alerts
+     unless its address is in MMT_SEC_S7COMM_CONTROL_ALLOW. Read Var and Setup communication do not
+     match. Evasions include S7comm on another port, a segmented or truncated parameter that the
+     plugin cannot parse, encrypted/approved vendor channels that do not expose the S7 parameter, and
+     control functions other than 0x05, 0x28 and 0x29. IPv6 clients are not keyed because the rule uses
+     the IPv4 ip.src attribute.
+
+     Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
+     UC2-s7comm-write-stop 10d8b1d00ead4e6b134dfae5f4347696f30b73242d03a8f7507c3dfbd724319d has one
+     client-to-server Write Var and one PLC Stop; benign
+     3d5f611e381fc29a65895db5a66174f300afebda4b898562e2d7b873f5cce72d has Read Var traffic and neither.
+
+     Sources fetched/read: Wireshark epan/dissectors/packet-s7comm.c (S7COMM_FUNCPISERVICE 0x28,
+     S7COMM_FUNC_PLC_STOP 0x29, Read Var 0x04 and Write Var 0x05); MITRE ATT&CK for ICS T0855 and
+     T0858 (https://attack.mitre.org/techniques/T0855/, /T0858/); mmt-plugin-generator
+     examples/s7comm_ext plugin.yaml and examples/README.md; the lab attack.md/verify.json named
+     above. CVE: none found - searched MITRE CVE and the issue/lab references for a protocol-abuse CVE.
+-->
+<embedded_functions><![CDATA[
+#include <arpa/inet.h>
+
+#define S7COMM_CONTROL_ALLOW_MAX 32
+
+static uint32_t s7comm_control_allow[S7COMM_CONTROL_ALLOW_MAX];
+static int s7comm_control_allow_count = 0;
+
+void on_load(){
+	char buf[512], *save = NULL, *tok;
+	const char *str = getenv("MMT_SEC_S7COMM_CONTROL_ALLOW");
+
+	s7comm_control_allow_count = 0;
+	if( str == NULL || *str == '\0' )
+		return;
+	snprintf(buf, sizeof(buf), "%s", str);
+	for( tok = strtok_r(buf, ",", &save);
+	     tok != NULL && s7comm_control_allow_count < S7COMM_CONTROL_ALLOW_MAX;
+	     tok = strtok_r(NULL, ",", &save) ){
+		struct in_addr a;
+		while( *tok == ' ' || *tok == '\t' )
+			tok++;
+		if( inet_pton(AF_INET, tok, &a) == 1 ){
+			memcpy(&s7comm_control_allow[s7comm_control_allow_count], &a.s_addr, sizeof(uint32_t));
+			s7comm_control_allow_count++;
+		}
+	}
+}
+
+void on_unload(){
+}
+
+static inline int em_s7comm_control_unauthorized( const char *ip_src ){
+	uint32_t ip;
+	int i;
+
+	if( ip_src == NULL )
+		return 0;
+	if( s7comm_control_allow_count == 0 )
+		return 1;
+	memcpy( &ip, ip_src, sizeof( ip ) );
+	for( i = 0; i < s7comm_control_allow_count; i++ )
+		if( s7comm_control_allow[i] == ip )
+			return 0;
+	return 1;
+}
+]]></embedded_functions>
+
+<property property_id="235" type_property="ATTACK"
+     description="S7comm Write Var, PI service/PLC control or PLC Stop request from a host outside MMT_SEC_S7COMM_CONTROL_ALLOW (empty: every host)">
+    <event description="Client-to-server S7comm write or PLC control request"
+        boolean_expression="((((s7comm.function_code == 5) || (s7comm.function_code == 40)) || (s7comm.function_code == 41)) &amp;&amp; ((tcp.dest_port == 102) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; (#em_s7comm_control_unauthorized(ip.src) == 1)))))"/>
+</property>
+</beginning>

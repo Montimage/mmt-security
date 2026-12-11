@@ -1,0 +1,102 @@
+<beginning>
+<!-- Detection Rule 236: MQTT wildcard subscription.
+     Needs the MQTT extension plugin `mqtt_ext_example` (id 974) of mmt-plugin-generator
+     (examples/mqtt_ext, https://github.com/Montimage/mmt-plugin-generator) installed in the probe's
+     MMT-DPI plugin folder when mmt-security is built (`make gen_dpi` lists the protocols that
+     mmt-dpi loads), and in the probe at run time. The extension keeps mmt-dpi's lower-case protocol
+     name, so rules use mqtt.* case-sensitively.
+
+     Attack: A rogue MQTT client subscribes to a wildcard topic filter and receives broad operational telemetry.
+     Signal: MQTT SUBSCRIBE packet type 8 whose first topic filter has wildcard 1; distinctive because ordinary sensor subscriptions in the validation traffic name concrete topics and carry no wildcard.
+     Sources: https://attack.mitre.org/techniques/T0882/; https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html
+     References: ATT&CK T0882; CVE none found
+
+     Attack: a rogue MQTT client subscribes to a wildcard topic filter such as `#` or a filter using
+     `+`, receiving broad operational telemetry it is not meant to see. The validation mission maps
+     this collection behaviour to ATT&CK T1046 or ATT&CK for ICS T0882 (Theft of Operational
+     Information).
+
+     Signal: an MQTT SUBSCRIBE control packet (packet type 8) whose first topic filter contains `+`
+     or `#`. The plugin exposes that fact as mqtt.wildcard and the filter as mqtt.topic_filter.
+     SUBSCRIBE is client-to-server by the MQTT specification, so no port-number direction test is
+     needed; tcp.src_port and tcp.dest_port are still referenced so alerts carry both endpoints.
+
+     Rule logic: MMT_SEC_MQTT_WILDCARD_ALLOW is a comma-separated list of IPv4 client addresses
+     allowed to use wildcard subscriptions (empty by default). A wildcard subscription from any other
+     address is reported once per packet; there is deliberately no count or time threshold because one
+     broad subscription is enough to start collecting the matching topics. With the empty default,
+     every wildcard subscription is reported. Alerts carry ip.src, ip.dst, tcp.src_port,
+     tcp.dest_port, mqtt.client_id when the extraction context has it, mqtt.topic_filter and
+     mqtt.qos.
+
+     Look-alikes: legitimate fleet-wide monitoring and diagnostics often subscribe to `#` or `+`;
+     put those collector addresses in MMT_SEC_MQTT_WILDCARD_ALLOW. The plugin inspects only the first
+     topic filter of a SUBSCRIBE packet and does not reassemble TCP, so a wildcard in a later filter,
+     a split control packet, MQTT over TLS or WebSocket, MQTT over IPv6 (the allowlist key is the IPv4 ip.src
+     attribute), or MQTT misparsed by the built-in dissector is missed. A benign non-wildcard subscription does not match.
+
+     Validation trace (secAnoD P13 synthetic cyberlab, SHA-256 from reports/P13-traces.tsv): attack
+     UC4-mqtt-wildcard-subscribe 0636307e02116a55b1754bac425f34d6e71bad870459a17070172437a20f37e4 has
+     one `#` subscription; benign 668b675b45475957f08c27e1617eb6349a5b30ca1447badef9faba1e07167acb
+     and UC4-mqtt-benign 04050ff750aadd49f81dd6322b2b8680af83cf36c53af286667b5db01c1a2165 do not.
+
+     Sources fetched/read: MQTT Version 3.1.1 OASIS Standard, sections 3.8 and 4.7.1
+     (https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/os/mqtt-v3.1.1-os.html), for SUBSCRIBE and wildcard
+     topic filters; MITRE ATT&CK T1046 and ATT&CK for ICS T0882; mmt-plugin-generator
+     examples/mqtt_ext plugin.yaml and examples/README.md; the lab attack.md/verify.json named above.
+     CVE: none found - searched MITRE CVE and the issue/lab references for a protocol-abuse CVE.
+-->
+<embedded_functions><![CDATA[
+#include <arpa/inet.h>
+
+#define MQTT_WILDCARD_ALLOW_MAX 32
+
+static uint32_t mqtt_wildcard_allow[MQTT_WILDCARD_ALLOW_MAX];
+static int mqtt_wildcard_allow_count = 0;
+
+void on_load(){
+	char buf[512], *save = NULL, *tok;
+	const char *str = getenv("MMT_SEC_MQTT_WILDCARD_ALLOW");
+
+	mqtt_wildcard_allow_count = 0;
+	if( str == NULL || *str == '\0' )
+		return;
+	snprintf(buf, sizeof(buf), "%s", str);
+	for( tok = strtok_r(buf, ",", &save);
+	     tok != NULL && mqtt_wildcard_allow_count < MQTT_WILDCARD_ALLOW_MAX;
+	     tok = strtok_r(NULL, ",", &save) ){
+		struct in_addr a;
+		while( *tok == ' ' || *tok == '\t' )
+			tok++;
+		if( inet_pton(AF_INET, tok, &a) == 1 ){
+			memcpy(&mqtt_wildcard_allow[mqtt_wildcard_allow_count], &a.s_addr, sizeof(uint32_t));
+			mqtt_wildcard_allow_count++;
+		}
+	}
+}
+
+void on_unload(){
+}
+
+static inline int em_mqtt_wildcard_unauthorized( const char *ip_src ){
+	uint32_t ip;
+	int i;
+
+	if( ip_src == NULL )
+		return 0;
+	if( mqtt_wildcard_allow_count == 0 )
+		return 1;
+	memcpy( &ip, ip_src, sizeof( ip ) );
+	for( i = 0; i < mqtt_wildcard_allow_count; i++ )
+		if( mqtt_wildcard_allow[i] == ip )
+			return 0;
+	return 1;
+}
+]]></embedded_functions>
+
+<property property_id="236" type_property="ATTACK"
+     description="MQTT SUBSCRIBE whose first topic filter contains # or + from a host outside MMT_SEC_MQTT_WILDCARD_ALLOW (empty: every host)">
+    <event description="MQTT wildcard subscription"
+        boolean_expression="((mqtt.packet_type == 8) &amp;&amp; ((mqtt.wildcard == 1) &amp;&amp; ((mqtt.topic_filter != '') &amp;&amp; ((mqtt.qos &gt;= 0) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; ((tcp.dest_port &gt; 0) &amp;&amp; (#em_mqtt_wildcard_unauthorized(ip.src) == 1))))))))"/>
+</property>
+</beginning>

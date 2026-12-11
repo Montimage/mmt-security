@@ -280,3 +280,31 @@ An example of `COMPUTE`rule:
 	 - The embedded functions are called each time their boolean expressions are verified. Consequently, rather than initialize something, for example, connection to database, inside these functions, one can do such a task, only once, inside function `on_load` then store the connection into a static local variable that will be used inside the embedded functions.
 	
 	 - alway use embedded function with `static inline` keyword. For more information about advantage of `inline`, please refer to document of gcc: [An Inline Function is As Fast As a Macro](https://gcc.gnu.org/onlinedocs/gcc/Inline.html)
+
+# 7. Rules on a protocol plugin
+
+A rule can use attributes of a protocol that an MMT-DPI plugin adds, for example a plugin built with [mmt-plugin-generator](https://github.com/Montimage/mmt-plugin-generator). Three things differ from rules on built-in protocols:
+
+1. **The plugin must be installed when mmt-security is built.** `make gen_dpi` writes `src/dpi/mmt_dpi.h` from the protocols MMT-DPI loads at build time, and `compile_rule`, the library and the probe use that table. Install the plugin into the MMT-DPI plugin folder, set `MMT_DPI_PLUGINS_DIR` to that folder when generating the header, then run `make clean-all && make`. The probe must load the same plugin at run time. Without it, `compile_rule` stops with `Protocol <name> has not implemented yet` or the compiled rule never receives the plugin attributes.
+2. **Use the protocol name the plugin registers, as is.** Names are case-sensitive in rules. mmt-plugin-generator registers a new plugin protocol under its upper-cased label (`modbus_example` gives `MODBUS_EXAMPLE.function_code`). An extension of a protocol already present in mmt-dpi keeps that protocol's name, so the S7comm and MQTT extension attributes are `s7comm.function_code` and `mqtt.client_id` in lower case. `./rule_info` on the compiled rule lists the resolved `proto.att (proto_id.att_id)`.
+3. **Such rules are not compiled by default.** `make sample_rules` compiles only `rules/*.xml` because a stock build has no plugin protocols. Rules on plugins are kept in `rules/properties_all/` and compiled by hand, for example:
+
+```sh
+./compile_rule rules/233.modbus_unauthorized_write.so rules/properties_all/233.modbus_unauthorized_write.xml
+```
+
+Rules 233-239 use three mmt-plugin-generator plugins built for the mmt-dpi 1.11.0 SDK: `examples/modbus` (`modbus_example`, TCP port 502), `examples/s7comm_ext` (attributes on mmt-dpi's `s7comm`) and `examples/mqtt_ext` (attributes on mmt-dpi's `mqtt`):
+
+| Rule | Detects | Settings (environment) |
+|---|---|---|
+| `233.modbus_unauthorized_write.xml` | client-to-server Modbus write function 5, 6, 15 or 16. With an allowlist, every write from another IPv4 address alerts; without one, the first write seen from a source alerts | `MMT_SEC_MODBUS_WRITE_ALLOW` (empty; comma-separated IPv4 addresses) |
+| `234.modbus_request_flood.xml` | one IPv4 Modbus client/server pair sending more than the request limit in a fixed window; reported once per window | `MMT_SEC_MODBUS_FLOOD_LIMIT` (20), `MMT_SEC_MODBUS_FLOOD_WINDOW_S` (1) |
+| `235.s7comm_write_stop.xml` | client-to-server S7comm Write Var (5), PI service/PLC control (40) or PLC Stop (41) from outside the control allowlist; an empty allowlist reports every such command | `MMT_SEC_S7COMM_CONTROL_ALLOW` (empty; comma-separated IPv4 addresses) |
+| `236.mqtt_wildcard_subscribe.xml` | MQTT SUBSCRIBE whose first topic filter contains `#` or `+` from outside the wildcard-subscriber allowlist | `MMT_SEC_MQTT_WILDCARD_ALLOW` (empty; comma-separated IPv4 addresses) |
+| `237.mqtt_clientid_clone.xml` | the same MQTT client identifier connecting from two IPv4/TCP source endpoints within the window | `MMT_SEC_MQTT_CLONE_WINDOW_S` (5) |
+| `238.mqtt_connect_flood.xml` | one IPv4 MQTT client/broker pair sending more than the CONNECT limit in a fixed window; reported once per window | `MMT_SEC_MQTT_CONNECT_LIMIT` (10), `MMT_SEC_MQTT_CONNECT_WINDOW_S` (1) |
+| `239.modbus_exception_burst.xml` | one IPv4 Modbus server/client pair producing more than the exception-response limit in a fixed window; reported once per window | `MMT_SEC_MODBUS_EXCEPTION_LIMIT` (5), `MMT_SEC_MODBUS_EXCEPTION_WINDOW_S` (1) |
+
+Each rule's XML comment documents its signal, threshold justification, look-alikes, evasions, sources and validation captures. The threshold defaults are deployment parameters, not universal protocol constants. The rules reference `ip.src`, `ip.dst`, `tcp.src_port` and `tcp.dest_port` so alerts carry both endpoints; consequently their stateful endpoint matching is IPv4-only.
+
+When `MMT_DPI_PLUGINS_DIR` contains all three plugin libraries, `make check` compiles these rules into `rules/` and additionally runs the `plugin.*` checks in `check/pcap`/`check/expect`. A stock mmt-dpi build without the plugins skips those checks and runs the unchanged built-in-rule checks. The plugin checks exclude unrelated rules 44, 45 and 56 because those rules have known false positives on the lab captures (issue #30). The positive inputs are the cyberlab attack captures named in `check/pcap/issue53.sha256`; the negative inputs are the matching benign captures and the two benign-only captures. Rule 239 has no cyberlab attack input because none of those captures contains a Modbus exception response, so `check/plugin_traces/make_modbus_exception_pcap.py` generates a small deterministic exception-burst input at test time.

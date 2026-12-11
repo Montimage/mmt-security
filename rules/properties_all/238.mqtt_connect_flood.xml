@@ -138,6 +138,6 @@ static inline int em_mqtt_connect_flood( const char *ip_src, const char *ip_dst,
 <property property_id="238" type_property="ATTACK"
      description="MQTT CONNECT flooding: one client/broker pair sends more than MMT_SEC_MQTT_CONNECT_LIMIT (default 10) CONNECTs within MMT_SEC_MQTT_CONNECT_WINDOW_S (default 1) seconds">
     <event description="MQTT CONNECT over the flood limit"
-        boolean_expression="((mqtt.packet_type == 1) &amp;&amp; ((mqtt.client_id != '') &amp;&amp; ((ip.src != ip.dst) &amp;&amp; ((tcp.dest_port &gt; 0) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; (#em_mqtt_connect_flood(ip.src, ip.dst, meta.utime) == 1))))))"/>
+        boolean_expression="((mqtt.packet_type == 1) &amp;&amp; ((ip.src != ip.dst) &amp;&amp; ((tcp.dest_port &gt; 0) &amp;&amp; ((tcp.src_port &gt; 0) &amp;&amp; (#em_mqtt_connect_flood(ip.src, ip.dst, meta.utime) == 1)))))"/>
 </property>
 </beginning>
